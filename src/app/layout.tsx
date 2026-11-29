@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Architects_Daughter, IBM_Plex_Mono, Saira_Stencil } from "next/font/google";
 import { Nav } from "@/components/Nav";
+import { GuestClaim } from "@/components/GuestClaim";
 import "./globals.css";
 
 const plex = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex" });
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <div className="frame">
           <Nav />
+          <GuestClaim />
           <main>{children}</main>
           <footer className="footer">
             <span>MEC-RILLION · one in a mec-rillion</span>

@@ -20,6 +20,7 @@ interface Active {
   idx: number;
   text: string;
   deadline: number;
+  token?: string;
 }
 
 type Phase = "loading" | "intro" | "playing" | "reveal" | "done" | "error";
@@ -49,7 +50,9 @@ function writeLocal(key: string, value: unknown) {
 
 interface LocalDaily {
   results: PromptResult[];
-  active?: { idx: number; text: string; startedAt: number } | null;
+  active?: { idx: number; text: string; startedAt: number; token?: string } | null;
+  /** Set once these results have been saved to an account. */
+  claimed?: boolean;
 }
 
 export function Game(props: GameProps) {
@@ -65,7 +68,14 @@ export function Game(props: GameProps) {
   const [now, setNow] = useState(() => Date.now());
   const [meta, setMeta] = useState({ signedIn: false, username: null as string | null, day: "", sheet: 0 });
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const bump = () => setReloadKey((k) => k + 1);
+    window.addEventListener("mec:claimed", bump);
+    return () => window.removeEventListener("mec:claimed", bump);
+  }, []);
   const finishing = useRef(false);
 
   const api = useCallback(
@@ -140,9 +150,9 @@ export function Game(props: GameProps) {
           rs = local?.results ?? [];
           if (local?.active) {
             const left = local.active.startedAt + PROMPT_SECONDS * 1000 - Date.now();
-            if (left > 500) act = { idx: local.active.idx, text: local.active.text, deadline: Date.now() + left };
+            if (left > 500) act = { idx: local.active.idx, text: local.active.text, deadline: Date.now() + left, token: local.active.token };
             else {
-              const t = await api("timeout", { idx: local.active.idx });
+              const t = await api("timeout", { idx: local.active.idx, token: local.active.token });
               rs = [...rs.filter((r) => r.idx !== t.result.idx), t.result];
               writeLocal(storageKey(props, s.day), { results: rs, active: null });
             }
@@ -166,7 +176,7 @@ export function Game(props: GameProps) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
+  }, [api, reloadKey]);
 
   // ---- clock ----
   useEffect(() => {
@@ -189,11 +199,11 @@ export function Game(props: GameProps) {
           setPhase("reveal");
           return;
         }
-        const act = { idx, text: r.text as string, deadline: Date.now() + (r.remainingMs as number) };
+        const act = { idx, text: r.text as string, deadline: Date.now() + (r.remainingMs as number), token: r.token as string | undefined };
         setActive(act);
         setNow(Date.now());
         finishing.current = false;
-        saveLocal(rs, { idx, text: act.text, startedAt: Date.now() - (PROMPT_SECONDS * 1000 - r.remainingMs) }, meta.day);
+        saveLocal(rs, { idx, text: act.text, startedAt: Date.now() - (PROMPT_SECONDS * 1000 - r.remainingMs), token: act.token }, meta.day);
         setPhase("playing");
       } catch (e) {
         setError((e as Error).message);
@@ -224,7 +234,7 @@ export function Game(props: GameProps) {
     if (!active || finishing.current) return;
     finishing.current = true;
     try {
-      const r = await api("timeout", { idx: active.idx });
+      const r = await api("timeout", { idx: active.idx, token: active.token });
       conclude(r.result);
     } catch (e) {
       setError((e as Error).message);
@@ -247,7 +257,7 @@ export function Game(props: GameProps) {
     if (!g || !active || busy || finishing.current) return;
     setBusy(true);
     try {
-      const r = await api("guess", { idx: active.idx, guess: g });
+      const r = await api("guess", { idx: active.idx, guess: g, token: active.token });
       if (r.status === "miss") {
         setMiss(g);
         setGuess("");
@@ -356,6 +366,7 @@ export function Game(props: GameProps) {
           results={results}
           mode={mode}
           sheet={meta.sheet}
+          day={meta.day}
           signedIn={meta.signedIn}
           hasUsername={!!meta.username}
           packTitle={mode === "pack" ? props.kicker : undefined}
@@ -377,6 +388,13 @@ export function Game(props: GameProps) {
           {last.answer ? <p className="quote">“{last.answer}”</p> : <p className="quote muted">no answer</p>}
           <p className="pts">+{last.points} PTS · tolerance now {formatTolerance(score)} mm</p>
           <p className="flavor">{info.line}</p>
+          {!last.answer && last.common && last.common.length > 0 && (
+            <p className="common-note">
+              <span className="label">Common answers</span>
+              <br />
+              {last.common.join(" · ")}
+            </p>
+          )}
           <p className="gem-note">
             {last.points === 100 ? "You found the mec-rillion." : "The mec-rillion is still out there."}
             <br />

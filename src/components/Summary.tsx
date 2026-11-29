@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { PromptResult } from "@/lib/game/types";
 import { MAX_SCORE, formatTolerance, rankFor, tierInfo } from "@/lib/game/tiers";
@@ -23,6 +24,7 @@ export function Summary({
   results,
   mode,
   sheet,
+  day,
   signedIn,
   hasUsername,
   packTitle,
@@ -31,6 +33,7 @@ export function Summary({
   results: PromptResult[];
   mode: "daily" | "pack";
   sheet: number;
+  day?: string;
   signedIn: boolean;
   hasUsername: boolean;
   packTitle?: string;
@@ -40,6 +43,16 @@ export function Summary({
   const score = sorted.reduce((s, r) => s + r.points, 0);
   const [left, setLeft] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const router = useRouter();
+
+  function saveResult() {
+    try {
+      localStorage.setItem("mec:v1:pending-save", day ?? "");
+    } catch {
+      /* the claim also runs without the flag; it just won't say why you signed in */
+    }
+    router.push("/account?save=1");
+  }
 
   useEffect(() => {
     if (mode !== "daily") return;
@@ -81,6 +94,20 @@ export function Summary({
         <div className="hud-cell"><span className="label">Gems found</span><div className="v">{sorted.filter((r) => r.points === 100).length}</div></div>
       </div>
 
+      {!signedIn && mode === "daily" && (
+        <div className="save-panel">
+          <h3>SAVE THIS DRAWING</h3>
+          <p className="muted" style={{ margin: 0 }}>Right now your {score} points only live on this device. Save them to:</p>
+          <ul>
+            <li>put your score on today&apos;s leaderboard</li>
+            <li>start a daily streak</li>
+            <li>keep your stats if you switch phones or clear your browser</li>
+          </ul>
+          <button className="btn" onClick={saveResult}>SAVE RESULT</button>
+          <span className="label">Free · sign in with just your email, no password</span>
+        </div>
+      )}
+
       <table className="bom">
         <thead>
           <tr>
@@ -99,6 +126,7 @@ export function Summary({
                 <td>{r.prompt}</td>
                 <td>
                   {r.answer ?? <span className="muted">—</span>}
+                  {!r.answer && r.common && <div className="common">common: {r.common.join(" · ")}</div>}
                   <div className="tier-tag" style={{ color: info.color }}>{info.name}</div>
                 </td>
                 <td className="n" style={{ color: info.color }}>{r.points}</td>
@@ -119,9 +147,9 @@ export function Summary({
         <p className="center muted">Next sheet in <span className="display" style={{ fontSize: 22, color: "var(--ink)" }}>{hms(left)}</span></p>
       )}
 
-      {!signedIn && (
+      {!signedIn && mode === "pack" && (
         <div className="notice">
-          This score is saved on this device only. <Link href="/account">Sign in with your email</Link> to save future drawings and get on the leaderboard.
+          This score is saved on this device only. <Link href="/account">Sign in with your email</Link> to save future runs and get on the leaderboard.
         </div>
       )}
       {signedIn && !hasUsername && (

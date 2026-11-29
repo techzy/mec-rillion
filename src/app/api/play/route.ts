@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { matchGuess } from "@/lib/game/match";
-import { ANSWER_WINDOW_MS, buildResult, isExpired, promptAt, remainingMs, resolveRound, writeSecret, type ResolvedRound } from "@/lib/game/server";
+import { ANSWER_WINDOW_MS, buildResult, isExpired, promptAt, remainingMs, resolveRound, sign, verify, withinWindow, writeSecret, type ResolvedRound, type StartToken } from "@/lib/game/server";
 import type { PromptResult } from "@/lib/game/types";
 import { promptById } from "@/data/catalog";
 import { PROMPTS_PER_ROUND } from "@/lib/game/tiers";
@@ -15,6 +15,8 @@ type Body = {
   chapter?: number;
   idx?: number;
   guess?: string;
+  /** Guest daily only: the signed token returned by "start". */
+  token?: string;
 };
 
 interface DailyRow {
@@ -57,9 +59,9 @@ export async function POST(req: NextRequest) {
     case "start":
       return start(round, body.idx, supabase, !!user);
     case "guess":
-      return guess(round, body.idx, body.guess, supabase, !!user);
+      return guess(round, body.idx, body.guess, supabase, !!user, body.token);
     case "timeout":
-      return finish(round, body.idx, null, 0, supabase, !!user);
+      return finish(round, body.idx, null, 0, supabase, !!user, body.token);
     default:
       return bad("bad action");
   }
@@ -125,19 +127,20 @@ async function start(round: ResolvedRound, idx: unknown, supabase: Sb, signedIn:
     if (row.points !== null) return NextResponse.json({ status: "done", result: rowResult(row) });
     return NextResponse.json({ status: "ok", idx: i, text: prompt.text, remainingMs: remainingMs(row.started_at) });
   }
-  return NextResponse.json({ status: "ok", idx: i, text: prompt.text, remainingMs: ANSWER_WINDOW_MS });
+  const token = round.mode === "daily" ? sign({ k: "start", d: round.day, i, p: prompt.id, t: Date.now() }) : undefined;
+  return NextResponse.json({ status: "ok", idx: i, text: prompt.text, remainingMs: ANSWER_WINDOW_MS, token });
 }
 
-async function guess(round: ResolvedRound, idx: unknown, raw: unknown, supabase: Sb, signedIn: boolean) {
+async function guess(round: ResolvedRound, idx: unknown, raw: unknown, supabase: Sb, signedIn: boolean, token?: string) {
   const prompt = promptAt(round, idx);
   if (!prompt) return bad("bad prompt index");
   if (typeof raw !== "string" || !raw.trim() || raw.length > 80) return bad("bad guess");
   const hit = matchGuess(prompt, raw);
   if (!hit) return NextResponse.json({ status: "miss" });
-  return finish(round, idx, hit.name, hit.tier, supabase, signedIn);
+  return finish(round, idx, hit.name, hit.tier, supabase, signedIn, token);
 }
 
-async function finish(round: ResolvedRound, idx: unknown, answer: string | null, points: number, supabase: Sb, signedIn: boolean) {
+async function finish(round: ResolvedRound, idx: unknown, answer: string | null, points: number, supabase: Sb, signedIn: boolean, token?: string) {
   const prompt = promptAt(round, idx);
   if (!prompt) return bad("bad prompt index");
   const i = Number(idx);
@@ -161,5 +164,14 @@ async function finish(round: ResolvedRound, idx: unknown, answer: string | null,
     });
     if (error) return bad("could not save", 500);
   }
-  return NextResponse.json({ status: answer ? "hit" : "timeout", result: buildResult(prompt, i, answer, points) });
+  const result = buildResult(prompt, i, answer, points);
+  if (!signedIn && round.mode === "daily") {
+    // Sign the result so a guest can save it after logging in. Late answers are signed as zero.
+    const start = verify<StartToken>(token, "start");
+    if (start && start.d === round.day && start.i === i && start.p === prompt.id) {
+      const onTime = withinWindow(start.t);
+      result.receipt = sign({ k: "res", d: round.day, i, p: prompt.id, a: onTime ? answer : null, s: onTime ? points : 0 });
+    }
+  }
+  return NextResponse.json({ status: answer ? "hit" : "timeout", result });
 }

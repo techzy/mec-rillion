@@ -65,6 +65,21 @@ export function Account() {
   const [msg, setMsg] = useState<string | null>(params.get("error") ? "That sign-in link was invalid or expired. Request a new one." : null);
   const [busy, setBusy] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let pending = false;
+    try {
+      pending = !!localStorage.getItem("mec:v1:pending-save");
+    } catch {
+      /* ignore */
+    }
+    setSaving(params.get("save") === "1" || pending);
+    const bump = () => setReloadKey((k) => k + 1);
+    window.addEventListener("mec:claimed", bump);
+    return () => window.removeEventListener("mec:claimed", bump);
+  }, [params]);
 
   useEffect(() => {
     (async () => {
@@ -80,7 +95,7 @@ export function Account() {
       setNameInput(prof?.username ?? "");
       setStats(computeStats(daily ?? [], packs ?? []));
     })();
-  }, [supabase]);
+  }, [supabase, reloadKey]);
 
   async function sendLink(e: React.FormEvent) {
     e.preventDefault();
@@ -126,8 +141,12 @@ export function Account() {
   if (!user) {
     return (
       <div style={{ maxWidth: 560 }}>
-        <h1 className="page-title">SIGN IN</h1>
-        <p className="page-sub">Save your daily drawings, keep a streak and get on the leaderboard. We email you a one-time link; no password.</p>
+        <h1 className="page-title">{saving ? "SAVE YOUR RESULT" : "SIGN IN"}</h1>
+        <p className="page-sub">
+          {saving
+            ? "Enter your email and we'll send a one-time sign-in link (no password). Open it on this device and today's drawing is saved to your account and put on the leaderboard."
+            : "Save your daily drawings, keep a streak and get on the leaderboard. We email you a one-time link; no password."}
+        </p>
         {sent ? (
           <div className="notice">
             Link sent to <strong>{email}</strong>. Open it on this device to finish signing in. Check spam if it does not show up in a minute.
@@ -138,7 +157,7 @@ export function Account() {
               <span className="label">Email</span>
               <input className="answer-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
             </label>
-            <button className="btn" disabled={busy}>{busy ? "SENDING…" : "EMAIL ME A LINK"}</button>
+            <button className="btn" disabled={busy}>{busy ? "SENDING…" : saving ? "EMAIL ME A LINK TO SAVE" : "EMAIL ME A LINK"}</button>
           </form>
         )}
         {msg && <p className="notice">{msg}</p>}

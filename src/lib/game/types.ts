@@ -31,6 +31,10 @@ export interface PromptResult {
   answer: string | null;
   points: number;
   accepted: number;
+  /** Three everyday answers, only sent when the player ended without an accepted answer. */
+  common?: string[];
+  /** Guest daily only: server-signed proof of this result, so it can be saved after signing in. */
+  receipt?: string;
 }
 
 export type Mode = "daily" | "pack";

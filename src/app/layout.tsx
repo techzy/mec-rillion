@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Architects_Daughter, IBM_Plex_Mono, Saira_Stencil } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { Nav } from "@/components/Nav";
 import { GuestClaim } from "@/components/GuestClaim";
 import "./globals.css";
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <span>a mechanical-engineering spin on the rare-answer game, inspired by Krillion</span>
           </footer>
         </div>
+        <Analytics />
       </body>
     </html>
   );
